@@ -9,8 +9,9 @@ Paper-trading bot for the make.fun predicted.gg weekly bounty
 
 Strategy: risk-adjusted 20d momentum (vol-penalty exponent 0.5, 60d
 trend filter -10%) over 16 liquid ETFs/mega-caps, top 8, weights
-50% equal + 50% score-proportional with 11% single-name cap and
-redistribution, target gross 85%. Pure MPPM (gamma=10) alone would
+50% equal + 50% score-proportional with 12.5% single-name cap and
+redistribution, target gross 85% (cap raised from 11%: with only
+7 positive picks, 7 x 11% capped actual gross at 77%). Pure MPPM (gamma=10) alone would
 prefer ~0.3-0.45 because variance is expensive, but this is a
 3-session top-heavy prize race with a zero floor below paid ranks:
 10y / 2,441 historical 3-day blocks plus opponent-field Monte Carlo

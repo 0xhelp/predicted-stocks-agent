@@ -15,8 +15,10 @@ is a 3-session, top-heavy prize race ($40/$15/$10/... of $100) with a
 zero floor below the paid ranks, so variance itself has positive prize
 value. A 10y / 2,441-block simulation plus opponent-field Monte Carlo
 found P(MPPM>0) nearly flat from gross 0.4 to 0.85 while expected
-prize rose monotonically; we therefore run gross 0.85 with an 11%
-single-name cap, retaining ~15% cash for fill-pace rotation. Parameter differences in-sample are
+prize rose monotonically; we therefore run gross 0.85 with a 12.5%
+single-name cap (raised from 11% so 7 picks can reach gross 0.85;
+7 x 11% capped actual gross at 0.77), retaining ~15% cash for
+fill-pace rotation. Parameter differences in-sample are
 within noise (split-half MPPM of every variant collapses in half 2);
 choices below favour robustness over the in-sample argmax:
   mom window 20d (5d looked better in-sample, turnover/noise worse),
@@ -36,7 +38,7 @@ MOM = 20
 VOLP = 0.5
 TREND_MIN = -0.10
 TOP_N = 8
-MAX_NAME = 0.11        # venue cap is 0.25 of equity; stay well under
+MAX_NAME = 0.125       # venue cap is 0.25 of equity; 7 picks x 12.5% >= 0.85 gross
 TARGET_GROSS = 0.85
 HARD_GROSS = 0.95      # planner never plans past this
 MIN_WEIGHT = 0.02

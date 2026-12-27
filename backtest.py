@@ -33,7 +33,7 @@ N = len(P["SPY"])
 R = {s: [0] + [math.log(P[s][i] / P[s][i - 1]) for i in range(1, N)] for s in U}
 
 
-def weights(i, mom=20, volp=0.5, gross=0.85, cap=0.11, topn=8,
+def weights(i, mom=20, volp=0.5, gross=0.85, cap=0.125, topn=8,
             scheme="blend", trend=-0.10, redist=True):
     sc = {}
     for s in U:
