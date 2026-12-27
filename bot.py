@@ -24,7 +24,7 @@ Execution safety lives in live.py; this module only computes target
 weights and a delta order plan against current positions, so a rerun
 in the same session is naturally idempotent.
 """
-import argparse, json, math, statistics, sys, time, urllib.request
+import argparse, json, math, statistics, sys, time, urllib.request, urllib.error
 
 UNIVERSE = ["SPY", "QQQ", "IWM", "DIA", "XLK", "XLF", "XLE", "XLV",
             "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "BRK.B", "JPM"]
@@ -41,22 +41,56 @@ MIN_WEIGHT = 0.02
 FILL_PACE = {1: 7, 2: 11, 3: 14, 4: 16, 5: 18}
 
 
-def closes(symbol, days=90):
+def _yahoo_closes(symbol, host):
     sym = symbol.replace(".", "-")
-    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
-           f"?range=6mo&interval=1d")
-    for attempt in range(3):
+    url = (f"https://{host}/v8/finance/chart/{sym}?range=6mo&interval=1d")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        data = json.loads(r.read())
+    q = data["chart"]["result"][0]["indicators"]["quote"][0]["close"]
+    return [c for c in q if c]
+
+
+def _stooq_closes(symbol):
+    sym = symbol.replace(".", "-").lower() + ".us"
+    url = f"https://stooq.com/q/d/l/?s={sym}&i=d"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        lines = r.read().decode().strip().splitlines()
+    out = []
+    for line in lines[1:]:  # Date,Open,High,Low,Close,Volume
+        parts = line.split(",")
+        if len(parts) >= 5:
+            try:
+                out.append(float(parts[4]))
+            except ValueError:
+                pass
+    return out
+
+
+_SOURCE_DEAD = set()
+
+
+def closes(symbol, days=90):
+    """Daily closes; Yahoo query1 -> query2 -> Stooq fallback so a
+    single data host outage cannot zero out a race session. A source
+    that times out once is skipped for the rest of the run so 16
+    symbols cannot each burn the full timeout chain."""
+    sources = [("yahoo1", lambda: _yahoo_closes(symbol, "query1.finance.yahoo.com")),
+               ("yahoo2", lambda: _yahoo_closes(symbol, "query2.finance.yahoo.com")),
+               ("stooq", lambda: _stooq_closes(symbol))]
+    for name, fetch in sources:
+        if name in _SOURCE_DEAD:
+            continue
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=15) as r:
-                data = json.loads(r.read())
-            q = data["chart"]["result"][0]["indicators"]["quote"][0]["close"]
-            out = [c for c in q if c]
+            out = fetch()
             if len(out) >= 61:
                 return out[-days:]
         except Exception as e:
-            print(f"warn: data {symbol} try{attempt}: {e}", file=sys.stderr)
-            time.sleep(2)
+            print(f"warn: data {symbol} {name}: {e}", file=sys.stderr)
+            if isinstance(e, (TimeoutError, urllib.error.URLError)):
+                _SOURCE_DEAD.add(name)
+            time.sleep(1)
     return []
 
 
@@ -156,18 +190,26 @@ def plan_orders(weights, ranked, positions, equity, cash,
         held = {s: positions.get(s, 0.0) + sum(
             o["notional"] if o["side"] == "buy" else -o["notional"]
             for o in orders if o["symbol"] == s) for s in set(weights) | set(positions)}
+        # Sells execute before buys, so a rotation sell may only draw
+        # on shares actually held now (net of planned sells) — never
+        # on a buy planned in this same batch (that would short/reject
+        # on day 1 from flat).
+        sellable = {s: positions.get(s, 0.0) - sum(
+            o["notional"] for o in orders
+            if o["symbol"] == s and o["side"] == "sell")
+            for s in set(weights) | set(positions)}
         guard = 0
         while fills_so_far + len(orders) < pace and guard < 8:
             guard += 1
-            big = max(held, key=lambda s: held[s]) if held else None
+            big = max(sellable, key=lambda s: sellable[s]) if sellable else None
             nxt = next((s for s in ranked if held.get(s, 0) < clip), None)
-            if big is None or held[big] < 2 * clip:
-                break
-            orders.append({"symbol": big, "side": "sell",
-                           "notional": round(clip, 2), "why": "pace-rotate"})
-            held[big] -= clip
-            if fills_so_far + len(orders) >= pace:
-                break
+            if big is not None and sellable[big] >= 2 * clip:
+                orders.append({"symbol": big, "side": "sell",
+                               "notional": round(clip, 2), "why": "pace-rotate"})
+                held[big] -= clip
+                sellable[big] -= clip
+                if fills_so_far + len(orders) >= pace:
+                    break
             add = nxt or min(weights, key=lambda s: held.get(s, 0))
             if held.get(add, 0) + clip > 0.13 * equity:
                 break
@@ -191,15 +233,29 @@ def plan_orders(weights, ranked, positions, equity, cash,
             if excess <= 0:
                 break
         orders = [o for o in orders if o["notional"] >= 200.0]
+    # Cap each sell at 99% of the position actually held: prices move
+    # between the positions read and execution, and a sell notional
+    # above the holding would short or reject. The 1% dust is picked
+    # up by next session's delta plan (and counts as a fill).
+    sold = {}
+    for o in orders:
+        if o["side"] == "sell":
+            room = 0.99 * positions.get(o["symbol"], 0.0) - sold.get(o["symbol"], 0.0)
+            o["notional"] = round(min(o["notional"], max(0.0, room)), 2)
+            sold[o["symbol"]] = sold.get(o["symbol"], 0.0) + o["notional"]
+    orders = [o for o in orders if o["notional"] >= 200.0]
     buys = sum(o["notional"] for o in orders if o["side"] == "buy")
     sells = sum(o["notional"] for o in orders if o["side"] == "sell")
     budget = cash + 0.9 * sells
-    if buys > budget > 0:
-        f = budget / buys
-        for o in orders:
-            if o["side"] == "buy":
-                o["notional"] = round(o["notional"] * f, 2)
-        orders = [o for o in orders if o["notional"] >= 200.0]
+    if buys > budget:
+        if budget <= 0:
+            orders = [o for o in orders if o["side"] == "sell"]
+        else:
+            f = budget / buys
+            for o in orders:
+                if o["side"] == "buy":
+                    o["notional"] = round(o["notional"] * f, 2)
+            orders = [o for o in orders if o["notional"] >= 200.0]
     orders.sort(key=lambda o: 0 if o["side"] == "sell" else 1)
     return orders
 
