@@ -9,10 +9,14 @@ optional. Hard gates: >=10 window fills, >=80% of orders tagged
 mf1.<commit8>.<n>, PREDICTED.json bind receipt (see live.py).
 
 MPPM gamma=10 approx = mu - 5*sigma^2 (annualised), so variance is
-expensive: backtest (3y Yahoo daily, 5bps cost, see backtest.py) puts
-the MPPM-optimal gross near 0.3-0.45; the prize table is top-heavy
-($40/$15/$10/...), which rewards some variance, so we run gross 0.55
-with an 11% single-name cap. Parameter differences in-sample are
+expensive in isolation: backtest (3y Yahoo daily, 5bps cost, see
+backtest.py) puts the pure MPPM-optimal gross near 0.3-0.45. But this
+is a 3-session, top-heavy prize race ($40/$15/$10/... of $100) with a
+zero floor below the paid ranks, so variance itself has positive prize
+value. A 10y / 2,441-block simulation plus opponent-field Monte Carlo
+found P(MPPM>0) nearly flat from gross 0.4 to 0.85 while expected
+prize rose monotonically; we therefore run gross 0.85 with an 11%
+single-name cap, retaining ~15% cash for fill-pace rotation. Parameter differences in-sample are
 within noise (split-half MPPM of every variant collapses in half 2);
 choices below favour robustness over the in-sample argmax:
   mom window 20d (5d looked better in-sample, turnover/noise worse),
@@ -33,8 +37,8 @@ VOLP = 0.5
 TREND_MIN = -0.10
 TOP_N = 8
 MAX_NAME = 0.11        # venue cap is 0.25 of equity; stay well under
-TARGET_GROSS = 0.55
-HARD_GROSS = 0.65      # planner never plans past this
+TARGET_GROSS = 0.85
+HARD_GROSS = 0.95      # planner never plans past this
 MIN_WEIGHT = 0.02
 # Cumulative fill pace by session index (1-based). Gate is >=10 by
 # session 3; pace targets carry buffer for rejects/partial fills.

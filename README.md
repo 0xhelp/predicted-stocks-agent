@@ -10,9 +10,14 @@ Paper-trading bot for the make.fun predicted.gg weekly bounty
 Strategy: risk-adjusted 20d momentum (vol-penalty exponent 0.5, 60d
 trend filter -10%) over 16 liquid ETFs/mega-caps, top 8, weights
 50% equal + 50% score-proportional with 11% single-name cap and
-redistribution, target gross 55% (MPPM gamma=10 makes variance
-expensive; prize table is top-heavy, so gross sits above the pure
-MPPM optimum ~0.3-0.45). Drawdown brake: gross 0.40 below -4%,
+redistribution, target gross 85%. Pure MPPM (gamma=10) alone would
+prefer ~0.3-0.45 because variance is expensive, but this is a
+3-session top-heavy prize race with a zero floor below paid ranks:
+10y / 2,441 historical 3-day blocks plus opponent-field Monte Carlo
+found P(MPPM>0) nearly flat from gross 0.4 to 0.85 while expected
+prize rose monotonically (baseline field EV ~$0.50 at 0.55 vs
+~$1.11 at 0.85; direction robust, dollar amount uncertain). The
+remaining ~15% cash funds fill-pace rotation. Drawdown brake: gross 0.40 below -4%,
 0.25 below -8% from start equity.
 
 Execution (`live.py`): preflight session/positions/fills (aborts
