@@ -240,7 +240,7 @@ def main():
                 st["bind_attempts"] = st.get("bind_attempts", 0) + 1
                 log({"event": "bind", "attempt": attempt, "price": price,
                      "status": s, "body": str(d)[:400]})
-                if s in (200, 201) and isinstance(d, dict):
+                if s in (200, 201, 202) and isinstance(d, dict):
                     json.dump(d, open(BIND_RAW, "w"), indent=2)
                     handle = (find_handle(d) or os.environ.get("HANDLE", "")
                               or st.get("handle", ""))
@@ -317,7 +317,7 @@ def main():
             continue
         log({"event": "order", "cid": cid, **o, "status": s, "body": str(d)[:300]})
         placed.append((o, s))
-        if s not in (200, 201):
+        if s not in (200, 201, 202):
             st.setdefault("rejects", {})[o["symbol"]] = \
                 st["rejects"].get(o["symbol"], 0) + 1
             save_state(st)
@@ -333,7 +333,7 @@ def main():
         s, ord_d = call("GET", "/v1/orders?limit=100")
         if s == 200:
             fills2, tagged2, total2 = count_fills(ord_d, commit8)
-        if fills2 >= fills + len([1 for _, s in placed if s in (200, 201)]):
+        if fills2 >= fills + len([1 for _, s in placed if s in (200, 201, 202)]):
             break
     s, pos_d = call("GET", "/v1/positions")
     pos2 = parse_positions(pos_d) if s == 200 else {}
